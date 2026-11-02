@@ -1,0 +1,256 @@
+local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local Options = Library.Options
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local WS = workspace
+local LP = Players.LocalPlayer
+local Cam = WS.CurrentCamera
+local Mouse = LP:GetMouse()
+
+local S = {
+    Aim = false,
+    Always = false,
+    Key = Enum.KeyCode.X,
+    Smooth = 0.15,
+    Dist = 40,
+    Part = "Head",
+    FovOn = false,
+    FovR = 150,
+    Debounce = false,
+}
+
+local List = Players:GetPlayers()
+local Filter = {}
+local Params = RaycastParams.new()
+Params.FilterType = Enum.RaycastFilterType.Exclude
+
+Players.PlayerAdded:Connect(function(p) table.insert(List, p) end)
+Players.PlayerRemoving:Connect(function(p)
+    local i = table.find(List, p)
+    if i then table.remove(List, i) end
+end)
+
+local G = Instance.new("ScreenGui")
+G.Name = "AF"
+G.IgnoreGuiInset = true
+G.ResetOnSpawn = false
+G.Parent = LP:WaitForChild("PlayerGui")
+
+local F = Instance.new("Frame")
+F.Name = "C"
+F.BackgroundTransparency = 1
+F.Visible = false
+F.AnchorPoint = Vector2.new(0.5, 0.5)
+F.Parent = G
+
+local St = Instance.new("UIStroke")
+St.Color = Color3.new(1, 1, 1)
+St.Thickness = 1
+St.Transparency = 0.15
+St.Parent = F
+
+local Co = Instance.new("UICorner")
+Co.CornerRadius = UDim.new(1, 0)
+Co.Parent = F
+
+local function GetTarget()
+    local ch = LP.Character
+    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    local camPos = Cam.CFrame.Position
+    local rootPos = hrp.Position
+    local mx = Mouse.X
+    local my = Mouse.Y
+
+    local mobile = UIS.TouchEnabled and not UIS.MouseEnabled
+    if mobile then
+        mx = Cam.ViewportSize.X / 2
+        my = Cam.ViewportSize.Y / 2
+    end
+
+    local w2v
+    if mobile then
+        w2v = Cam.WorldToViewportPoint
+    else
+        w2v = Cam.WorldToScreenPoint
+    end
+
+    local fov2 = S.FovR * S.FovR
+    local dist2 = S.Dist * S.Dist
+    local best = nil
+    local bestD = math.huge
+
+    for _, p in pairs(List) do
+        if p ~= LP and p.Character then
+            local ip = p:FindFirstChild("InPlot")
+            if not (ip and ip.Value) then
+                local part = p.Character:FindFirstChild(S.Part)
+                local hum = p.Character:FindFirstChild("Humanoid")
+                if part and hum and hum.Health > 0 then
+                    local sp, on = w2v(Cam, part.Position)
+                    if on then
+                        local dx = sp.X - mx
+                        local dy = sp.Y - my
+                        if dx * dx + dy * dy <= fov2 then
+                            Filter[1] = ch
+                            Filter[2] = p.Character
+                            Params.FilterDescendantsInstances = Filter
+                            if not WS:Raycast(camPos, part.Position - camPos, Params) then
+                                local d = rootPos - part.Position
+                                local d2 = d:Dot(d)
+                                if d2 < bestD and d2 <= dist2 then
+                                    bestD = d2
+                                    best = p
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return best
+end
+
+local function Loop()
+    local gp = WS:FindFirstChild("GrabParts")
+    local vs = Cam.ViewportSize
+    local c = Vector2.new(vs.X / 2, vs.Y / 2)
+
+    if S.FovOn then
+        local sz = S.FovR * 2
+        local u = UDim2.fromOffset(sz, sz)
+        local up = UDim2.fromOffset(c.X, c.Y)
+        if not F.Visible then F.Visible = true end
+        if F.Size ~= u then F.Size = u end
+        if F.Position ~= up then F.Position = up end
+    elseif F.Visible then
+        F.Visible = false
+    end
+
+    if gp and not S.Debounce then
+        local gpart = gp:FindFirstChild("GrabPart")
+        gpart = gpart and gpart:FindFirstChild("WeldConstraint")
+        gpart = gpart and gpart.Part1
+        if gpart and gpart.Parent and Players:GetPlayerFromCharacter(gpart.Parent) then
+            S.Debounce = true
+            task.spawn(function()
+                while true do
+                    task.wait()
+                    if not (not gp.Parent) then continue end
+                    break
+                end
+                task.wait(0.3)
+                S.Debounce = false
+            end)
+        end
+        return
+    end
+
+    if S.Aim and not S.Debounce then
+        local on = S.Always
+        if not on then
+            if typeof(S.Key) == "EnumItem" then
+                if S.Key.EnumType == Enum.KeyCode then
+                    on = UIS:IsKeyDown(S.Key)
+                elseif S.Key.EnumType == Enum.UserInputType then
+                    on = UIS:IsMouseButtonPressed(S.Key)
+                end
+            end
+        end
+        local t = on and GetTarget()
+        if t and t.Character and t.Character:FindFirstChild(S.Part) then
+            Cam.CFrame = Cam.CFrame:Lerp(CFrame.new(Cam.CFrame.Position, t.Character[S.Part].Position), S.Smooth)
+        end
+    end
+end
+
+RunService.RenderStepped:Connect(Loop)
+
+local W = Library:CreateWindow({
+    Title = "Aim Assist",
+    Center = true,
+    AutoShow = true,
+    Resizable = true,
+    NotifySide = "Right",
+})
+
+local T = W:AddTab("Aim Assist", "crosshair")
+
+local A = T:AddLeftGroupbox("Aimbot")
+
+A:AddToggle("AimEnabled", {
+    Text = "Enable",
+    Default = false,
+    Callback = function(v) S.Aim = v end,
+})
+
+A:AddDropdown("PartSelect", {
+    Text = "Target Part",
+    Values = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" },
+    Default = "Head",
+    Multi = false,
+    Callback = function(v) S.Part = v end,
+})
+
+A:AddToggle("AlwaysOn", {
+    Text = "Always On",
+    Default = false,
+    Callback = function(v) S.Always = v end,
+})
+
+A:AddLabel("Key"):AddKeyPicker("AimKeybind", {
+    Text = "Aim Key",
+    Default = "X",
+    Mode = "Hold",
+    NoUI = false,
+    ChangedCallback = function(k) S.Key = k end,
+})
+
+A:AddSlider("SmoothVal", {
+    Text = "Smoothness",
+    Default = 0.15,
+    Min = 0,
+    Max = 1,
+    Rounding = 2,
+    Callback = function(v) S.Smooth = v end,
+})
+
+A:AddSlider("DistVal", {
+    Text = "Distance",
+    Default = 40,
+    Min = 10,
+    Max = 150,
+    Rounding = 0,
+    Suffix = " studs",
+    Callback = function(v) S.Dist = v end,
+})
+
+local B = T:AddRightGroupbox("FOV")
+
+B:AddToggle("FovToggle", {
+    Text = "Show Circle",
+    Default = false,
+    Callback = function(v) S.FovOn = v end,
+})
+
+B:AddSlider("FovRad", {
+    Text = "Radius",
+    Default = 150,
+    Min = 10,
+    Max = 1000,
+    Rounding = 0,
+    Callback = function(v) S.FovR = v end,
+})
+
+B:AddLabel("Color"):AddColorPicker("FovClr", {
+    Default = Color3.new(1, 1, 1),
+    Title = "Circle Color",
+    Callback = function(c) St.Color = c end,
+})
+
+Library:Notify("Loaded", 3)
